@@ -1,15 +1,22 @@
+
 import json
 import os
 import time
-import pika
+from datetime import datetime, timezone
 
-WORKER_ID = os.getenv("WORKER_ID", "worker")
+import pika
+import psycopg
+from psycopg.types.json import Jsonb
+
+WORKER_ID = os.getenv("WORKER_ID", "worker1")
 QUEUE_NAME = os.getenv("QUEUE_NAME", "news.analysis.worker1")
 RABBITMQ_URL = os.environ["RABBITMQ_URL"]
+DATABASE_URL = os.environ["DATABASE_URL"]
 
 
-def connect():
+def connect_rabbitmq():
     params = pika.URLParameters(RABBITMQ_URL)
+
     while True:
         try:
             connection = pika.BlockingConnection(params)
@@ -20,25 +27,182 @@ def connect():
             time.sleep(3)
 
 
+def analyze_news(task):
+    title = task["title"]
+    content = task["content"]
+    text = f"{title} {content}"
+
+    sensational_words = [
+        "chocante", "incrível", "escândalo", "urgente",
+        "bomba", "milagre", "terrível", "surpreendente",
+        "shocking", "incredible", "scandal", "urgent",
+        "miracle", "terrible", "unbelievable"
+    ]
+
+    emotional_words = [
+        "medo", "ódio", "pânico", "revolta", "desespero",
+        "fear", "hate", "panic", "anger", "despair"
+    ]
+
+    absolute_expressions = [
+        "sempre", "nunca", "todos", "ninguém",
+        "sem dúvida", "garantido",
+        "always", "never", "everyone", "nobody",
+        "without a doubt", "guaranteed"
+    ]
+
+    findings = {
+        "sensationalist_words": [
+            word for word in sensational_words if word in text.lower()
+        ],
+        "emotional_words": [
+            word for word in emotional_words if word in text.lower()
+        ],
+        "absolute_expressions": [
+            expression for expression in absolute_expressions
+            if expression in text.lower()
+        ],
+        "excessive_uppercase": (
+            sum(1 for char in content if char.isupper()) /
+            max(1, sum(1 for char in content if char.isalpha()))
+        ) > 0.30,
+    }
+
+    penalty = (
+        len(findings["sensationalist_words"]) * 5
+        + len(findings["emotional_words"]) * 3
+        + len(findings["absolute_expressions"]) * 4
+        + (10 if findings["excessive_uppercase"] else 0)
+    )
+
+    score = max(0, 100 - penalty)
+
+    return {
+        "score": score,
+        "findings": findings,
+        "description": "Análise linguística e de sensacionalismo."
+    }
+
+
+def save_result(analysis_id, result):
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(
+            """
+            INSERT INTO worker_results
+                (analysis_id, worker_id, score, status, result, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (analysis_id, worker_id)
+            DO UPDATE SET
+                score = EXCLUDED.score,
+                status = EXCLUDED.status,
+                result = EXCLUDED.result,
+                created_at = EXCLUDED.created_at
+            """,
+            (
+                analysis_id,
+                WORKER_ID,
+                result["score"],
+                "completed",
+                Jsonb(result),
+                datetime.now(timezone.utc),
+            ),
+        )
+
+
+def save_failure(analysis_id, error):
+    failure_result = {
+        "error": str(error),
+        "description": "O Worker não conseguiu concluir a análise."
+    }
+
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(
+            """
+            INSERT INTO worker_results
+                (analysis_id, worker_id, score, status, result, created_at)
+            VALUES (%s, %s, NULL, %s, %s, %s)
+            ON CONFLICT (analysis_id, worker_id)
+            DO UPDATE SET
+                score = NULL,
+                status = 'failed',
+                result = EXCLUDED.result,
+                created_at = EXCLUDED.created_at
+            """,
+            (
+                analysis_id,
+                WORKER_ID,
+                "failed",
+                Jsonb(failure_result),
+                datetime.now(timezone.utc),
+            ),
+        )
+
+
+
 def handle_message(channel, method, properties, body):
+    task = None
+
     try:
         task = json.loads(body.decode("utf-8"))
-        print(f"[{WORKER_ID}] Recebida análise {task['analysis_id']}: {task['title']}", flush=True)
-        # Nesta etapa, o Worker confirma a receção. A análise será implementada depois.
+
+        print(
+            f"[{WORKER_ID}] A analisar notícia {task['analysis_id']}.",
+            flush=True
+        )
+
+        result = analyze_news(task)
+        save_result(task["analysis_id"], result)
+
+        print(
+            f"[{WORKER_ID}] Análise concluída. Pontuação: {result['score']}/100.",
+            flush=True
+        )
+
         channel.basic_ack(delivery_tag=method.delivery_tag)
-        print(f"[{WORKER_ID}] Tarefa confirmada.", flush=True)
+
     except Exception as exc:
         print(f"[{WORKER_ID}] Erro: {exc}", flush=True)
-        channel.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+
+        if task and task.get("analysis_id"):
+            try:
+                save_failure(task["analysis_id"], exc)
+                channel.basic_ack(delivery_tag=method.delivery_tag)
+
+                print(
+                    f"[{WORKER_ID}] Falha registada na base de dados.",
+                    flush=True
+                )
+            except Exception as db_error:
+                print(
+                    f"[{WORKER_ID}] Não foi possível registar a falha: {db_error}",
+                    flush=True
+                )
+                channel.basic_nack(
+                    delivery_tag=method.delivery_tag,
+                    requeue=True
+                )
+        else:
+            channel.basic_nack(
+                delivery_tag=method.delivery_tag,
+                requeue=False
+            )
+
 
 
 def main():
-    connection = connect()
+    connection = connect_rabbitmq()
     channel = connection.channel()
+
     channel.queue_declare(queue=QUEUE_NAME, durable=True)
     channel.basic_qos(prefetch_count=1)
-    channel.basic_consume(queue=QUEUE_NAME, on_message_callback=handle_message)
+
+    channel.basic_consume(
+        queue=QUEUE_NAME,
+        on_message_callback=handle_message
+    )
+
     print(f"[{WORKER_ID}] À espera na fila {QUEUE_NAME}.", flush=True)
+
     channel.start_consuming()
 
 
