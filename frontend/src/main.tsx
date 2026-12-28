@@ -115,6 +115,7 @@ function App() {
   const [analysis, setAnalysis] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isDetailsView, setIsDetailsView] = useState(false);
 
   async function submitAnalysis(e: React.FormEvent) {
     e.preventDefault();
@@ -137,6 +138,17 @@ function App() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+  const params = new URLSearchParams(window.location.search);
+  const id = params.get("analysis_id");
+
+  if (id) {
+    setIsDetailsView(true);
+    setAnalysisId(id);
+    setLoading(true);
+  }
+}, []);
 
   useEffect(() => {
     if (!analysisId) return;
@@ -295,6 +307,7 @@ function App() {
           </div>
         </section>
 
+        {!isDetailsView && (
         <form onSubmit={submitAnalysis} className="panel form-panel">
           <div className="section-heading">
             <span className="section-icon">＋</span>
@@ -331,7 +344,7 @@ function App() {
           </div>
           {error && <p className="error">{error}</p>}
         </form>
-
+        )}
         {loading && (
           <section className="panel loading-panel">
             <div className="spinner" />

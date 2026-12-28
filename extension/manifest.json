@@ -1,0 +1,23 @@
+
+{
+  "manifest_version": 3,
+  "name": "TruthCheck",
+  "version": "1.0.0",
+  "description": "Verifica a credibilidade das notícias que visitas.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://localhost:8001/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "TruthCheck"
+  }
+}

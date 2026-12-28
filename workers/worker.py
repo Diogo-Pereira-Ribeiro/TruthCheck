@@ -2,8 +2,10 @@
 import json
 import os
 import time
+import re
+from collections import Counter
 from datetime import datetime, timezone
-
+ 
 import pika
 import psycopg
 from psycopg.types.json import Jsonb
@@ -28,9 +30,23 @@ def connect_rabbitmq():
 
 
 def analyze_news(task):
-    title = task["title"]
-    content = task["content"]
+    title = task["title"].strip()
+    content = task["content"].strip()
     text = f"{title} {content}"
+
+    validation = validate_content(content)
+
+    if not validation["is_valid"]:
+        return {
+            "score": None,
+            "findings": {},
+            "validation": validation,
+            "description": (
+                "Análise linguística inconclusiva. "
+                "O conteúdo não tem características suficientes "
+                "para uma avaliação fiável."
+            )
+        }
 
     sensational_words = [
         "chocante", "incrível", "escândalo", "urgente",
@@ -80,9 +96,55 @@ def analyze_news(task):
     return {
         "score": score,
         "findings": findings,
+        "validation": validation,
         "description": "Análise linguística e de sensacionalismo."
-    }
+}
 
+
+def validate_content(content):
+    normalized = content.strip().lower()
+
+    letters = re.findall(
+        r"[^\W\d_]",
+        normalized,
+        flags=re.UNICODE
+    )
+
+    words = re.findall(
+        r"[^\W\d_]+",
+        normalized,
+        flags=re.UNICODE
+    )
+
+    reasons = []
+
+    if len(letters) < 10:
+        reasons.append("Poucas letras para uma análise linguística.")
+
+    if re.search(r"(.)\1{11,}", normalized):
+        reasons.append("Sequência excessiva de caracteres repetidos.")
+
+    if len(words) >= 8:
+        word_counts = Counter(words)
+
+        unique_ratio = len(word_counts) / len(words)
+
+        most_common_ratio = (
+            word_counts.most_common(1)[0][1] / len(words)
+        )
+
+        if unique_ratio < 0.25:
+            reasons.append("Vocabulário excessivamente repetitivo.")
+
+        if most_common_ratio >= 0.60:
+            reasons.append("Uma palavra aparece repetidamente.")
+
+    return {
+        "is_valid": len(reasons) == 0,
+        "reasons": reasons,
+        "word_count": len(words),
+        "unique_words": len(set(words))
+    }
 
 def save_result(analysis_id, result):
     with psycopg.connect(DATABASE_URL) as conn:

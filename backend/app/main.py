@@ -59,6 +59,13 @@ def init_database():
 
         conn.execute(
             """
+            ALTER TABLE analyses
+            ADD COLUMN IF NOT EXISTS analysis_confidence INTEGER
+            """
+        )
+
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS worker_results (
                 id SERIAL PRIMARY KEY,
                 analysis_id UUID NOT NULL REFERENCES analyses(analysis_id),
@@ -75,16 +82,18 @@ def init_database():
         conn.execute(
             """
             
+
 CREATE OR REPLACE FUNCTION update_analysis_score()
 RETURNS TRIGGER AS $$
 DECLARE
     completed_workers INTEGER;
     failed_workers INTEGER;
     calculated_score INTEGER;
+    calculated_confidence INTEGER;
 BEGIN
     SELECT
         COUNT(*) FILTER (
-            WHERE status = 'completed' AND score IS NOT NULL
+            WHERE status = 'completed'
         ),
         COUNT(*) FILTER (
             WHERE status = 'failed'
@@ -97,33 +106,31 @@ BEGIN
     IF failed_workers > 0 THEN
         UPDATE analyses
         SET status = 'failed',
-            global_score = NULL
+            global_score = NULL,
+            analysis_confidence = NULL
         WHERE analysis_id = NEW.analysis_id;
 
     ELSIF completed_workers = 3 THEN
-        SELECT ROUND(
-            SUM(
-                CASE
-                    WHEN worker_id = 'worker1' THEN 0
-                    WHEN worker_id = 'worker2' THEN score * 0.15
-                    WHEN worker_id = 'worker3' THEN score * 0.85
-                END
-            )
-        )::INTEGER
-        INTO calculated_score
+
+        SELECT
+            score,
+            (result->>'analysis_confidence')::INTEGER
+        INTO calculated_score, calculated_confidence
         FROM worker_results
         WHERE analysis_id = NEW.analysis_id
-          AND worker_id IN ('worker1', 'worker2', 'worker3');
+          AND worker_id = 'worker3';
 
         UPDATE analyses
         SET status = 'completed',
-            global_score = calculated_score
+            global_score = calculated_score,
+            analysis_confidence = calculated_confidence
         WHERE analysis_id = NEW.analysis_id;
     END IF;
 
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
 
             """
         )
@@ -246,6 +253,7 @@ def create_analysis(request: AnalysisRequest):
     return {"analysis_id": analysis_id, "status": "processing"}
 
 
+
 @app.get("/api/analyses/{analysis_id}")
 def get_analysis(analysis_id: str):
     try:
@@ -253,12 +261,12 @@ def get_analysis(analysis_id: str):
     except ValueError:
         raise HTTPException(status_code=400, detail="ID inválido")
 
-
     with db() as conn:
         row = conn.execute(
             """
             SELECT analysis_id, title, url, language,
-                   status, created_at, global_score
+                status, created_at, global_score,
+                analysis_confidence
             FROM analyses
             WHERE analysis_id = %s
             """,
@@ -298,5 +306,6 @@ def get_analysis(analysis_id: str):
         "status": row[4],
         "created_at": row[5].isoformat(),
         "global_score": row[6],
+        "analysis_confidence": row[7],
         "workers": workers
     }

@@ -6,6 +6,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-truthcheck}
       POSTGRES_USER: ${POSTGRES_USER:-truthcheck}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-truthcheck_dev}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
     ports:
       - "5432:5432"
     volumes:
@@ -67,6 +68,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-truthcheck}:${POSTGRES_PASSWORD:-truthcheck_dev}@postgres:5432/${POSTGRES_DB:-truthcheck}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-truthcheck}:${RABBITMQ_PASSWORD:-truthcheck_dev}@rabbitmq:5672/
       TAVILY_API_KEY: ${TAVILY_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
     depends_on:
       postgres:
         condition: service_healthy
