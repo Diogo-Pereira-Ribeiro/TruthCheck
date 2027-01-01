@@ -1,50 +1,111 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
+import "./main.css";
 
 const API_URL = "http://localhost:8001";
 
 type WorkerKey = "worker1" | "worker2" | "worker3";
 
-const workerInfo: Record<WorkerKey, { number: string; title: string; description: string }> = {
+const workerInfo: Record<
+  WorkerKey,
+  { number: string; title: string; description: string }
+> = {
   worker1: {
     number: "01",
-    title: "Análise linguística",
-    description: "Analisa o título e o texto à procura de linguagem sensacionalista."
+    title: "Pesquisa de notícias",
+    description:
+      "Procura notícias sobre o mesmo acontecimento, agrupa publicações e avalia a diversidade das fontes encontradas.",
   },
   worker2: {
     number: "02",
-    title: "Pesquisa de fontes",
-    description: "Procura fontes externas e avalia a qualidade da informação encontrada."
+    title: "Comparação de fontes",
+    description:
+      "Compara as notícias e verifica concordâncias, contradições e afirmações sem evidência suficiente.",
   },
   worker3: {
     number: "03",
-    title: "Verificação de evidências",
-    description: "Compara as afirmações da notícia com as evidências recolhidas."
-  }
+    title: "Verificação de imagens",
+    description:
+      "Analisa a autenticidade das imagens, procura sinais de geração por IA e pesquisa correspondências anteriores.",
+  },
 };
 
 function getReliability(score: number | null | undefined) {
   if (score === null || score === undefined || Number.isNaN(Number(score))) {
-    return { label: "Sem classificação", tone: "neutral", description: "Ainda não existe uma pontuação global." };
+    return {
+      label: "Sem classificação",
+      tone: "neutral",
+      description: "Ainda não existe uma pontuação global.",
+    };
   }
-  if (score >= 80) return { label: "Credibilidade elevada", tone: "good", description: "Os resultados indicam um nível elevado de suporte." };
-  if (score >= 60) return { label: "Credibilidade razoável", tone: "fair", description: "Os resultados indicam algum suporte, com aspetos a confirmar." };
-  if (score >= 40) return { label: "Inconclusiva", tone: "neutral", description: "As evidências disponíveis não permitem uma avaliação segura." };
-  if (score >= 20) return { label: "Credibilidade reduzida", tone: "low", description: "Os resultados indicam pouco suporte ou sinais de contradição." };
-  return { label: "Credibilidade muito reduzida", tone: "low", description: "Os resultados indicam um nível muito baixo de suporte." };
+  if (score >= 80)
+    return {
+      label: "Credibilidade elevada",
+      tone: "good",
+      description: "Os resultados indicam um nível elevado de suporte.",
+    };
+  if (score >= 60)
+    return {
+      label: "Credibilidade razoável",
+      tone: "fair",
+      description:
+        "Os resultados indicam algum suporte, com aspetos a confirmar.",
+    };
+  if (score >= 40)
+    return {
+      label: "Inconclusiva",
+      tone: "neutral",
+      description:
+        "As evidências disponíveis não permitem uma avaliação segura.",
+    };
+  if (score >= 20)
+    return {
+      label: "Credibilidade reduzida",
+      tone: "low",
+      description:
+        "Os resultados indicam pouco suporte ou sinais de contradição.",
+    };
+  return {
+    label: "Credibilidade muito reduzida",
+    tone: "low",
+    description: "Os resultados indicam um nível muito baixo de suporte.",
+  };
 }
 
 function prettyKey(key: string) {
   const labels: Record<string, string> = {
     score: "Pontuação",
     status: "Estado",
-    sources: "Fontes",
-    accepted_sources: "Fontes aceites",
-    excluded_sources: "Fontes excluídas",
-    excluded_results: "Resultados excluídos",
-    claims: "Afirmações",
-    verdict: "Veredicto",
     confidence: "Confiança",
+    analysis_confidence: "Confiança da análise",
+    sources: "Fontes",
+    articles_found: "Artigos encontrados",
+    independent_sources: "Fontes independentes",
+    event_groups: "Grupos de acontecimentos",
+    search_queries: "Pesquisas realizadas",
+    excluded_results: "Resultados excluídos",
+    claims_compared: "Afirmações comparadas",
+    agreements: "Concordâncias",
+    contradictions: "Contradições",
+    coverage: "Cobertura da verificação",
+    supported_ratio: "Proporção corroborada",
+    total_claims: "Total de afirmações",
+    verified_claims: "Afirmações verificadas",
+    insufficient_claims: "Afirmações sem evidência suficiente",
+    omissions: "Omissões",
+    source_independence: "Independência das fontes",
+    images_found: "Imagens encontradas",
+    images_analyzed: "Imagens analisadas",
+    images: "Imagens",
+    ai_detection: "Deteção de IA",
+    ai_probability: "Probabilidade de geração por IA",
+    forensics: "Análise forense",
+    reverse_search: "Pesquisa reversa",
+    original_matches: "Correspondências encontradas",
+    manipulation_indicators: "Indicadores de manipulação",
+    score_per_image: "Pontuação da imagem",
+    summary: "Resumo",
+    limitations: "Limitações",
     explanation: "Justificação",
     reason: "Motivo",
     url: "URL",
@@ -53,56 +114,208 @@ function prettyKey(key: string) {
     relevance: "Relevância",
     category: "Categoria",
     published_date: "Data de publicação",
-    coverage: "Cobertura",
-    quality: "Qualidade",
-    emotional_words: "Palavras emocionais",
-    excessive_uppercase: "Uso excessivo de maiúsculas",
-    absolute_expressions: "Expressões absolutas",
-    sensationalist_words: "Expressões sensacionalistas",
-    error: "Erro"
+    error: "Erro",
   };
-  return labels[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    labels[key] ||
+    key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  );
 }
 
-function renderValue(value: any): React.ReactNode {
+function renderCompactValue(value: any): React.ReactNode {
   if (value === null || value === undefined || value === "") {
     return <span className="muted">Sem dados</span>;
   }
+
   if (typeof value === "boolean") return value ? "Sim" : "Não";
+
   if (typeof value === "string" || typeof value === "number") {
     if (typeof value === "string" && /^https?:\/\//i.test(value)) {
-      return <a href={value} target="_blank" rel="noreferrer">{value}</a>;
+      return (
+        <a href={value} target="_blank" rel="noreferrer">
+          Abrir ligação ↗
+        </a>
+      );
     }
     return String(value);
   }
+
   if (Array.isArray(value)) {
-    if (value.length === 0) return <span className="muted">Nenhum registo</span>;
+    if (value.length === 0)
+      return <span className="muted">Nenhum registo</span>;
+
     return (
-      <div className="detail-list">
+      <div className="compact-list">
         {value.map((item, index) => (
-          <div className="detail-item" key={index}>
-            {typeof item === "object" && item !== null
-              ? renderObject(item)
-              : <span>{renderValue(item)}</span>}
-          </div>
+          <details className="compact-item" key={index}>
+            <summary>
+              {typeof item === "object" && item !== null
+                ? item.title ||
+                item.domain ||
+                item.name ||
+                `Registo ${index + 1}`
+                : String(item).slice(0, 90)}
+            </summary>
+            <div className="compact-item-content">
+              {renderCompactValue(item)}
+            </div>
+          </details>
         ))}
       </div>
     );
   }
-  if (typeof value === "object") return renderObject(value);
+
+  if (typeof value === "object") {
+    return (
+      <dl className="compact-grid">
+        {Object.entries(value).map(([key, item]) => (
+          <React.Fragment key={key}>
+            <dt>{prettyKey(key)}</dt>
+            <dd>{renderCompactValue(item)}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    );
+  }
+
   return String(value);
 }
 
-function renderObject(value: Record<string, any>) {
+function renderWorkerDetails(worker: WorkerKey, data: any) {
+  const groups: Record<WorkerKey, { title: string; fields: string[] }[]> = {
+    worker1: [
+      {
+        title: "Pesquisa e fontes",
+        fields: ["articles_found", "independent_sources", "sources"],
+      },
+      {
+        title: "Acontecimentos encontrados",
+        fields: ["event_groups"],
+      },
+      {
+        title: "Pesquisas e resultados excluídos",
+        fields: ["search_queries", "excluded_results"],
+      },
+      {
+        title: "Outros dados",
+        fields: ["summary", "limitations"],
+      },
+    ],
+    worker2: [
+      {
+        title: "Comparação factual",
+        fields: [
+          "total_claims",
+          "verified_claims",
+          "insufficient_claims",
+          "coverage",
+          "supported_ratio",
+          "claims_compared",
+          "agreements",
+          "contradictions",
+          "omissions",
+        ],
+      },
+      {
+        title: "Fontes",
+        fields: ["source_independence", "sources"],
+      },
+      {
+        title: "Outros dados",
+        fields: ["summary", "limitations"],
+      },
+    ],
+    worker3: [
+      {
+        title: "Imagens analisadas",
+        fields: ["images_found", "images_analyzed", "images"],
+      },
+      {
+        title: "Correspondências encontradas",
+        fields: ["original_matches"],
+      },
+      {
+        title: "Indicadores de manipulação",
+        fields: ["manipulation_indicators"],
+      },
+      {
+        title: "Limitações",
+        fields: ["summary", "limitations"],
+      },
+    ],
+  };
+
+  const excluded = ["score", "status", "confidence", "analysis_confidence"];
+
   return (
-    <dl className="detail-grid">
-      {Object.entries(value).map(([key, item]) => (
-        <React.Fragment key={key}>
-          <dt>{prettyKey(key)}</dt>
-          <dd>{renderValue(item)}</dd>
-        </React.Fragment>
-      ))}
-    </dl>
+    <div className="worker-details">
+      {groups[worker].map((group) => {
+        const entries = group.fields.filter(
+          (field) =>
+            data?.[field] !== undefined &&
+            data?.[field] !== null &&
+            data?.[field] !== "",
+        );
+
+        if (entries.length === 0) return null;
+
+        return (
+          <details className="detail-section" key={group.title}>
+            <summary>
+              <span>{group.title}</span>
+              <span className="detail-count">{entries.length}</span>
+            </summary>
+
+            <div className="detail-section-content">
+              {entries.map((field) => (
+                <div className="detail-row" key={field}>
+                  <span className="detail-label">{prettyKey(field)}</span>
+                  <div className="detail-value">
+                    {field === "coverage" || field === "supported_ratio" ? (
+                      data[field] === null || data[field] === undefined ? (
+                        <span className="muted">Sem dados</span>
+                      ) : (
+                        `${data[field]}%`
+                      )
+                    ) : (
+                      renderCompactValue(data[field])
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        );
+      })}
+
+      {Object.keys(data || {}).some(
+        (key) =>
+          !groups[worker].some((group) => group.fields.includes(key)) &&
+          !excluded.includes(key),
+      ) && (
+          <details className="detail-section">
+            <summary>
+              <span>Outros dados técnicos</span>
+            </summary>
+            <div className="detail-section-content">
+              {Object.entries(data || {})
+                .filter(
+                  ([key]) =>
+                    !groups[worker].some((group) => group.fields.includes(key)) &&
+                    !excluded.includes(key),
+                )
+                .map(([key, value]) => (
+                  <div className="detail-row" key={key}>
+                    <span className="detail-label">{prettyKey(key)}</span>
+                    <div className="detail-value">
+                      {renderCompactValue(value)}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </details>
+        )}
+    </div>
   );
 }
 
@@ -110,12 +323,14 @@ function App() {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [url, setUrl] = useState("");
+  const [showManualForm, setShowManualForm] = useState(false);
   const [language, setLanguage] = useState("pt");
   const [analysisId, setAnalysisId] = useState("");
   const [analysis, setAnalysis] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isDetailsView, setIsDetailsView] = useState(false);
+  const [worker3DelayElapsed, setWorker3DelayElapsed] = useState(false);
 
   async function submitAnalysis(e: React.FormEvent) {
     e.preventDefault();
@@ -125,13 +340,45 @@ function App() {
     setAnalysisId("");
 
     try {
+      const hasTitle = title.trim().length > 0;
+      const hasContent = content.trim().length > 0;
+
+      if (showManualForm && hasTitle !== hasContent) {
+        throw new Error(
+          "Preenche o título e o conteúdo, ou deixa ambos vazios.",
+        );
+      }
+
+      let body;
+
+      if (showManualForm) {
+        if (!hasTitle || !hasContent) {
+          throw new Error("Preenche o título e o conteúdo da notícia.");
+        }
+
+        body = {
+          title: title.trim(),
+          content: content.trim(),
+          url: url.trim() || null,
+          language,
+        };
+      } else {
+        if (!url.trim()) {
+          throw new Error("Introduz o URL da notícia.");
+        }
+
+        body = { url: url.trim(), language };
+      }
+
       const response = await fetch(`${API_URL}/api/analyses`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, content, url: url || null, language })
+        body: JSON.stringify(body),
       });
+
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Erro ao enviar notícia.");
+      if (!response.ok)
+        throw new Error(data.detail || "Erro ao enviar notícia.");
       setAnalysisId(data.analysis_id);
     } catch (err: any) {
       setError(err.message || "Erro de ligação ao servidor.");
@@ -140,15 +387,15 @@ function App() {
   }
 
   useEffect(() => {
-  const params = new URLSearchParams(window.location.search);
-  const id = params.get("analysis_id");
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("analysis_id");
 
-  if (id) {
-    setIsDetailsView(true);
-    setAnalysisId(id);
-    setLoading(true);
-  }
-}, []);
+    if (id) {
+      setIsDetailsView(true);
+      setAnalysisId(id);
+      setLoading(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (!analysisId) return;
@@ -163,10 +410,28 @@ function App() {
         if (!active) return;
         setAnalysis(data);
 
-        if (data.status === "completed" || data.status === "failed") {
+        const finishedStatuses = [
+          "completed",
+          "failed",
+          "inconclusive",
+          "not_applicable",
+        ];
+
+        const workers = data.workers || {};
+
+        const allWorkersFinished = ["worker1", "worker2", "worker3"].every(
+          (worker) => finishedStatuses.includes(workers[worker]?.status),
+        );
+
+        if (
+          allWorkersFinished ||
+          data.status === "completed" ||
+          data.status === "failed"
+        ) {
           setLoading(false);
           return;
         }
+
         timer = setTimeout(checkAnalysis, 2500);
       } catch (err: any) {
         if (active) {
@@ -187,12 +452,69 @@ function App() {
     processing: "Em análise",
     pending: "Pendente",
     completed: "Concluída",
-    failed: "Falhou"
+    failed: "Falhou",
+    inconclusive: "Inconclusiva",
+    not_applicable: "Não aplicável",
   };
+
+  useEffect(() => {
+    setWorker3DelayElapsed(false);
+  }, [analysisId]);
+
+  useEffect(() => {
+    const worker1Status = analysis?.workers?.worker1?.status;
+    const worker2Status = analysis?.workers?.worker2?.status;
+
+    const finishedStatuses = [
+      "completed",
+      "failed",
+      "inconclusive",
+      "not_applicable",
+    ];
+
+    const worker1Finished = finishedStatuses.includes(worker1Status);
+    const worker2Finished = finishedStatuses.includes(worker2Status);
+
+    if (!worker1Finished || !worker2Finished) return;
+
+    const timer = setTimeout(() => {
+      setWorker3DelayElapsed(true);
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [analysis?.workers?.worker1?.status, analysis?.workers?.worker2?.status]);
 
   const score = analysis?.global_score;
   const reliability = getReliability(score);
   const workerKeys: WorkerKey[] = ["worker1", "worker2", "worker3"];
+
+  const worker3Score = analysis?.workers?.worker3?.score;
+
+  const scoreMethod =
+    typeof worker3Score === "number"
+      ? "60% consistência factual (Worker2) + 40% autenticidade das imagens (Worker3)."
+      : "100% consistência factual (Worker2). A verificação de imagens não contribuiu para a pontuação.";
+
+  const finishedStatuses = [
+    "completed",
+    "failed",
+    "inconclusive",
+    "not_applicable",
+  ];
+
+  const worker1Finished = finishedStatuses.includes(
+    analysis?.workers?.worker1?.status,
+  );
+
+  const worker2Finished = finishedStatuses.includes(
+    analysis?.workers?.worker2?.status,
+  );
+
+  const worker3Finished = finishedStatuses.includes(
+    analysis?.workers?.worker3?.status,
+  );
+
+  const visibleWorkerKeys = workerKeys;
 
   return (
     <div className="app-shell">
@@ -231,6 +553,8 @@ function App() {
         .primary-btn:hover { transform:translateY(-1px); box-shadow:0 11px 22px #575dde4a; }
         .primary-btn:disabled { opacity:.55; cursor:wait; transform:none; }
         .form-hint { color:#8a94a8; font-size:12px; }
+        .manual-toggle { display:block; margin:-6px 0 20px; padding:0; border:0; background:none; color:#555bd6; font-size:13px; font-weight:700; cursor:pointer; transition:color .2s; }
+        .manual-toggle:hover { color:#3439a8; text-decoration:underline; }
         .error { margin:16px 0 0; padding:12px 14px; border-radius:10px; background:#fff0f0; color:#bd3434; font-size:13px; }
         .loading-panel { margin-top:26px; padding:26px; display:flex; align-items:center; gap:17px; }
         .spinner { width:32px; height:32px; border:3px solid #e5e7fb; border-top-color:#5b61df; border-radius:50%; animation:spin .8s linear infinite; flex:none; }
@@ -290,7 +614,9 @@ function App() {
       `}</style>
 
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">✓</span>TruthCheck</div>
+        <div className="brand">
+          <span className="brand-mark">✓</span>TruthCheck
+        </div>
         <span className="topbar-tag">PLATAFORMA DE VERIFICAÇÃO</span>
       </header>
 
@@ -299,74 +625,142 @@ function App() {
           <div>
             <span className="eyebrow">Sistema distribuído de análise</span>
             <h1>Antes de partilhares, verifica.</h1>
-            <p className="hero-copy">Analisa a linguagem, pesquisa fontes e compara evidências. Recebe uma avaliação estruturada da credibilidade de uma notícia.</p>
+            <p className="hero-copy">
+              Pesquisa notícias relacionadas, compara fontes independentes e
+              verifica a autenticidade das imagens. Recebe uma avaliação
+              estruturada da credibilidade de uma notícia.
+            </p>
           </div>
           <div className="hero-note">
             <strong>Como funciona</strong>
-            Três Workers independentes analisam a notícia. O resultado reúne os sinais linguísticos, a qualidade das fontes e a verificação das evidências.
+            Três Workers independentes analisam a notícia. O resultado combina a
+            diversidade das fontes, a consistência factual e a autenticidade das
+            imagens.
           </div>
         </section>
 
         {!isDetailsView && (
-        <form onSubmit={submitAnalysis} className="panel form-panel">
-          <div className="section-heading">
-            <span className="section-icon">＋</span>
-            <h2>Nova análise</h2>
-          </div>
-
-          <div className="field">
-            <label htmlFor="news-title">Título da notícia</label>
-            <input id="news-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Introduz o título da notícia" minLength={3} maxLength={500} required />
-          </div>
-
-          <div className="field">
-            <label htmlFor="news-content">Conteúdo</label>
-            <textarea id="news-content" value={content} onChange={(e) => setContent(e.target.value)} placeholder="Cola aqui o conteúdo da notícia..." minLength={20} maxLength={30000} required />
-          </div>
-
-          <div className="field-grid">
-            <div className="field">
-              <label htmlFor="news-url">URL da notícia <span className="muted">(opcional)</span></label>
-              <input id="news-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://exemplo.pt/noticia" />
+          <form onSubmit={submitAnalysis} className="panel form-panel">
+            <div className="section-heading">
+              <span className="section-icon">＋</span>
+              <h2>Nova análise</h2>
             </div>
             <div className="field">
+              <label htmlFor="news-url">URL da notícia</label>
+              <input
+                id="news-url"
+                type="url"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://exemplo.pt/noticia"
+                required={!showManualForm}
+              />
+            </div>
+            <button
+              type="button"
+              className="manual-toggle"
+              onClick={() => setShowManualForm(!showManualForm)}
+            >
+              {showManualForm
+                ? "Esconder formulário"
+                : "Inserir dados manualmente"}
+            </button>
+            {showManualForm && (
+              <>
+                <div className="field">
+                  <label htmlFor="news-title">Título da notícia</label>
+                  <input
+                    id="news-title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Introduz o título da notícia"
+                    minLength={3}
+                    maxLength={500}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="news-content">Conteúdo</label>
+                  <textarea
+                    id="news-content"
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder="Cola aqui o conteúdo da notícia..."
+                    minLength={20}
+                    maxLength={30000}
+                  />
+                </div>
+              </>
+            )}
+            <div className="field">
               <label htmlFor="news-language">Idioma</label>
-              <select id="news-language" value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <select
+                id="news-language"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+              >
                 <option value="pt">Português</option>
                 <option value="en">Inglês</option>
               </select>
             </div>
-          </div>
-
-          <div className="submit-row">
-            <button type="submit" className="primary-btn" disabled={loading}>{loading ? "A analisar..." : "Analisar notícia  →"}</button>
-            <span className="form-hint">A análise demora alguns segundos.</span>
-          </div>
-          {error && <p className="error">{error}</p>}
-        </form>
+            <div className="submit-row">
+              <button type="submit" className="primary-btn" disabled={loading}>
+                {loading ? "A analisar..." : "Analisar notícia →"}
+              </button>
+              <span className="form-hint">
+                A análise demora alguns segundos.
+              </span>
+            </div>
+            {error && <p className="error">{error}</p>}
+          </form>
         )}
         {loading && (
           <section className="panel loading-panel">
             <div className="spinner" />
-            <div><strong>A análise está em curso</strong><p>Os três Workers estão a processar a notícia. Esta página atualiza automaticamente.</p></div>
+            <div>
+              <strong>A análise está em curso</strong>
+              <p>
+                Os três Workers estão a processar a notícia. Esta página
+                atualiza automaticamente.
+              </p>
+            </div>
           </section>
         )}
 
         {analysis && (
           <section className="results">
             <div className="results-head">
-              <div><span className="eyebrow">Relatório de análise</span><h2>Resultado da análise</h2></div>
-              <span className="status-chip">● {statusLabels[analysis.status] || analysis.status}</span>
+              <div>
+                <span className="eyebrow">Relatório de análise</span>
+                <h2>Resultado da análise</h2>
+              </div>
+              <span className="status-chip">
+                ● {statusLabels[analysis.status] || analysis.status}
+              </span>
             </div>
 
             <div className="score-panel">
               <div>
                 <span className="score-label">Pontuação global</span>
-                <strong className="score-number">{score ?? "N/A"}{score !== null && score !== undefined ? <span style={{fontSize:20,color:"#aeb9d1"}}>/100</span> : ""}</strong>
-                <span className="score-sub">Indicador calculado a partir dos resultados dos Workers</span>
+                <strong className="score-number">
+                  {score !== null && score !== undefined
+                    ? score
+                    : analysis.status === "inconclusive"
+                      ? "Inconclusiva"
+                      : analysis.status === "failed"
+                        ? "Falhou"
+                        : "A aguardar"}
+                  {score !== null && score !== undefined && (
+                    <span style={{ fontSize: 20, color: "#aeb9d1" }}>/100</span>
+                  )}
+                </strong>
+                <span className="score-sub">
+                  {scoreMethod} Worker1 contribui para a confiança da análise.
+                </span>
               </div>
               <div className="score-right">
-                <span className={`reliability-chip tone-${reliability.tone}`}>{reliability.label}</span>
+                <span className={`reliability-chip tone-${reliability.tone}`}>
+                  {reliability.label}
+                </span>
                 <p className="score-explain">{reliability.description}</p>
               </div>
             </div>
@@ -377,34 +771,102 @@ function App() {
             </div>
 
             <div className="workers-title">
-              <h3>Análise por componente</h3>
-              <span>Detalhes técnicos recolhidos por cada Worker</span>
+              <h3>Análise por Worker</h3>
+              <span>
+                Resultados da pesquisa, comparação e verificação visual
+              </span>
             </div>
 
             <div className="worker-grid">
-              {workerKeys.map((worker) => {
+              {visibleWorkerKeys.map((worker) => {
                 const result = analysis.workers?.[worker];
                 const info = workerInfo[worker];
-                const workerScore = result?.score;
-                const numericScore = typeof workerScore === "number" ? Math.max(0, Math.min(100, workerScore)) : null;
                 const rawDetails = result?.result ?? result ?? {};
+
+                const displayedStatus =
+                  worker === "worker3" &&
+                    worker3Finished &&
+                    !worker3DelayElapsed
+                    ? "A aguardar pontuação"
+                    : statusLabels[result?.status] ||
+                    result?.status ||
+                    "Pendente";
+
+                const workerScore =
+                  worker === "worker1" ? rawDetails?.confidence : result?.score;
+
+                const scoreIsVisible =
+                  worker === "worker1"
+                    ? worker1Finished
+                    : worker === "worker2"
+                      ? worker1Finished && worker2Finished
+                      : worker1Finished &&
+                      worker2Finished &&
+                      worker3Finished &&
+                      worker3DelayElapsed;
+
+                const displayedScore = scoreIsVisible ? workerScore : null;
+
+                const numericScore =
+                  typeof displayedScore === "number"
+                    ? Math.max(0, Math.min(100, displayedScore))
+                    : null;
+
+                const scoreLabel =
+                  worker === "worker1"
+                    ? "Confiança da pesquisa"
+                    : worker === "worker2"
+                      ? "Consistência factual"
+                      : "Autenticidade das imagens";
+
                 return (
                   <article className="panel worker-card" key={worker}>
                     <div className="worker-top">
                       <span className="worker-index">WORKER {info.number}</span>
-                      <span className="worker-state">{statusLabels[result?.status] || result?.status || "Pendente"}</span>
+                      <span className="worker-state">{displayedStatus}</span>
                     </div>
                     <h4>{info.title}</h4>
                     <p className="worker-desc">{info.description}</p>
+                    <p className="worker-desc">{scoreLabel}</p>
                     <div className="worker-score-row">
-                      <strong className="worker-score">{workerScore ?? "N/A"}</strong>
-                      <span className="worker-outof">{workerScore !== null && workerScore !== undefined ? "/ 100" : "sem pontuação"}</span>
+                      <strong className="worker-score">
+                        {displayedScore !== null && displayedScore !== undefined
+                          ? displayedScore
+                          : worker === "worker2" &&
+                            worker2Finished &&
+                            result?.status === "inconclusive"
+                            ? "Inconclusiva"
+                            : result?.status === "failed"
+                              ? "Falhou"
+                              : "N/A"}
+                      </strong>
+
+                      <span className="worker-outof">
+                        {displayedScore !== null && displayedScore !== undefined
+                          ? "/ 100"
+                          : worker === "worker2" &&
+                            worker2Finished &&
+                            result?.status === "inconclusive"
+                            ? ""
+                            : "A aguardar pontuação"}
+                      </span>
                     </div>
-                    <div className="score-track"><div className="score-fill" style={{width: `${numericScore ?? 0}%`}} /></div>
+                    <div className="score-track">
+                      <div
+                        className="score-fill"
+                        style={{ width: `${numericScore ?? 0}%` }}
+                      />
+                    </div>
                     <details className="details">
                       <summary>Ver detalhes da análise</summary>
                       <div className="details-content">
-                        {result ? renderValue(rawDetails) : <span className="muted">Este Worker ainda não entregou resultados.</span>}
+                        {result ? (
+                          renderWorkerDetails(worker, rawDetails)
+                        ) : (
+                          <span className="muted">
+                            Este Worker ainda não entregou resultados.
+                          </span>
+                        )}
                       </div>
                     </details>
                   </article>
@@ -412,8 +874,17 @@ function App() {
               })}
             </div>
 
-            <p style={{margin:"18px 2px 0",color:"#8993a6",fontSize:11,lineHeight:1.6}}>
-              A classificação é um indicador interno do TruthCheck. Uma pontuação inconclusiva significa falta de evidências suficientes, não prova que a notícia seja verdadeira ou falsa.
+            <p
+              style={{
+                margin: "18px 2px 0",
+                color: "#8993a6",
+                fontSize: 11,
+                lineHeight: 1.6,
+              }}
+            >
+              A classificação é um indicador interno do TruthCheck. Uma
+              pontuação inconclusiva significa falta de evidências suficientes,
+              não prova que a notícia seja verdadeira ou falsa.
             </p>
           </section>
         )}
@@ -425,5 +896,7 @@ function App() {
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><App /></React.StrictMode>
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
 );

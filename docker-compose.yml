@@ -6,7 +6,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-truthcheck}
       POSTGRES_USER: ${POSTGRES_USER:-truthcheck}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-truthcheck_dev}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
     ports:
       - "5432:5432"
     volumes:
@@ -38,6 +37,8 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-truthcheck}:${RABBITMQ_PASSWORD:-truthcheck_dev}@rabbitmq:5672/
     ports:
       - "8001:8000"
+    volumes:
+      - image_data:/shared/images 
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,6 +53,8 @@ services:
       QUEUE_NAME: news.analysis.worker1
       DATABASE_URL: postgresql://${POSTGRES_USER:-truthcheck}:${POSTGRES_PASSWORD:-truthcheck_dev}@postgres:5432/${POSTGRES_DB:-truthcheck}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-truthcheck}:${RABBITMQ_PASSWORD:-truthcheck_dev}@rabbitmq:5672/
+      TAVILY_API_KEY: ${TAVILY_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,7 +70,6 @@ services:
       QUEUE_NAME: news.analysis.worker2
       DATABASE_URL: postgresql://${POSTGRES_USER:-truthcheck}:${POSTGRES_PASSWORD:-truthcheck_dev}@postgres:5432/${POSTGRES_DB:-truthcheck}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-truthcheck}:${RABBITMQ_PASSWORD:-truthcheck_dev}@rabbitmq:5672/
-      TAVILY_API_KEY: ${TAVILY_API_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
     depends_on:
       postgres:
@@ -79,17 +81,22 @@ services:
     build: ./workers
     restart: unless-stopped
     command: ["python", "worker3.py"]
+    volumes:
+      - model_cache:/models
+      - image_data:/shared/images
     environment:
       WORKER_ID: worker3
       QUEUE_NAME: news.analysis.worker3
       DATABASE_URL: postgresql://${POSTGRES_USER:-truthcheck}:${POSTGRES_PASSWORD:-truthcheck_dev}@postgres:5432/${POSTGRES_DB:-truthcheck}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-truthcheck}:${RABBITMQ_PASSWORD:-truthcheck_dev}@rabbitmq:5672/
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      HF_HOME: /models/huggingface
+      GOOGLE_CLOUD_VISION_API_KEY: ${GOOGLE_CLOUD_VISION_API_KEY}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+        
 
   frontend:
     build: ./frontend
@@ -100,3 +107,5 @@ services:
 
 volumes:
   postgres_data:
+  model_cache:
+  image_data:

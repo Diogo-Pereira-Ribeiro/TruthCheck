@@ -1,4 +1,11 @@
+
 pika==1.3.2
 psycopg[binary]==3.2.9
 tavily-python
 google-genai
+
+Pillow
+opencv-python-headless
+sentence-transformers[image]
+huggingface_hub
+requests

@@ -55,6 +55,7 @@ async function initialize() {
     }
 }
 
+
 async function analyzePage() {
     if (polling) return;
 
@@ -63,36 +64,24 @@ async function analyzePage() {
         detailsButton.style.display = "none";
 
         scoreElement.textContent = "--/100";
-        statusElement.textContent = "A recolher dados da página...";
+        statusElement.textContent = "A identificar a página...";
 
         const [tab] = await chrome.tabs.query({
             active: true,
             currentWindow: true
         });
 
-        if (!tab || tab.id === undefined) {
+        if (!tab || tab.id === undefined || !tab.url) {
             throw new Error("Não foi possível identificar a página.");
         }
 
         activeTabId = tab.id;
 
-        const results = await chrome.scripting.executeScript({
-            target: { tabId: activeTabId },
-            func: () => ({
-                title: document.title,
-                content: document.body.innerText,
-                url: window.location.href,
-                language: document.documentElement.lang
-            })
-        });
-
-        const page = results[0].result;
-
-        if (!page.title || !page.content || page.content.trim().length < 20) {
-            throw new Error("Não foi possível obter texto suficiente.");
+        if (!tab.url.startsWith("http://") && !tab.url.startsWith("https://")) {
+            throw new Error("Esta página não permite análise.");
         }
 
-        statusElement.textContent = "A enviar notícia para análise...";
+        statusElement.textContent = "A enviar URL para análise...";
 
         const response = await fetch(`${API_URL}/api/analyses`, {
             method: "POST",
@@ -100,12 +89,8 @@ async function analyzePage() {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                title: page.title.slice(0, 500),
-                content: page.content.trim().slice(0, 30000),
-                url: page.url,
-                language: page.language.toLowerCase().startsWith("en")
-                    ? "en"
-                    : "pt"
+                url: tab.url,
+                language: "pt"
             })
         });
 
@@ -121,7 +106,7 @@ async function analyzePage() {
             analysisId: currentAnalysisId,
             status: "processing",
             score: null,
-            pageUrl: page.url
+            pageUrl: tab.url
         });
 
         statusElement.textContent = "A analisar notícia...";
@@ -135,10 +120,19 @@ async function analyzePage() {
     }
 }
 
+
+
 async function pollAnalysis(analysisId) {
     if (polling) return;
 
     polling = true;
+
+    const finishedStatuses = [
+        "completed",
+        "failed",
+        "inconclusive",
+        "not_applicable"
+    ];
 
     try {
         for (let attempt = 0; attempt < 120; attempt++) {
@@ -154,10 +148,10 @@ async function pollAnalysis(analysisId) {
 
             const data = await response.json();
 
-            if (data.status === "completed") {
+            if (finishedStatuses.includes(data.status)) {
                 const analysis = {
                     analysisId,
-                    status: "completed",
+                    status: data.status,
                     score: data.global_score,
                     pageUrl: (await chrome.tabs.get(activeTabId)).url
                 };
@@ -165,10 +159,6 @@ async function pollAnalysis(analysisId) {
                 await saveAnalysis(analysis);
                 displayResult(analysis);
                 return;
-            }
-
-            if (data.status === "failed") {
-                throw new Error("A análise falhou.");
             }
 
             statusElement.textContent = "A analisar notícia...";
@@ -183,6 +173,7 @@ async function pollAnalysis(analysisId) {
     }
 }
 
+
 async function saveAnalysis(analysis) {
     if (activeTabId === null) return;
 
@@ -191,12 +182,22 @@ async function saveAnalysis(analysis) {
     });
 }
 
+
 function displayResult(analysis) {
     currentAnalysisId = analysis.analysisId;
 
-    if (analysis.score === null || analysis.score === undefined) {
-        scoreElement.textContent = "--/100";
-        statusElement.textContent = "Não foi possível calcular uma pontuação.";
+    if (analysis.status === "inconclusive") {
+        scoreElement.textContent = "Inconclusiva";
+        statusElement.textContent = "Não foi possível determinar a fiabilidade da notícia.";
+    } else if (analysis.status === "failed") {
+        scoreElement.textContent = "Falhou";
+        statusElement.textContent = "Ocorreu um erro durante a análise.";
+    } else if (
+        analysis.score === null ||
+        analysis.score === undefined
+    ) {
+        scoreElement.textContent = "N/A";
+        statusElement.textContent = "Não existe pontuação disponível.";
     } else {
         scoreElement.textContent = `${analysis.score}/100`;
         statusElement.textContent = "Análise concluída.";
@@ -204,5 +205,6 @@ function displayResult(analysis) {
 
     detailsButton.style.display = "block";
 }
+
 
 initialize();
